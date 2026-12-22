@@ -9,9 +9,9 @@ enum class WallpaperMode {
 }
 
 enum class WallpaperFitMode {
-    AUTO_ROTATE_CROP,
+    CENTER_CROP,
     AMBIENT_BLUR_FILL,
-    CENTER_CROP
+    FIT_ORIGINAL
 }
 
 enum class AccentMode {
@@ -50,7 +50,7 @@ enum class RemoteActionType(val labelAr: String) {
     OPEN_APP("فتح تطبيق محدد"),
     NEXT_QUOTE("تحديث العبارة الآن"),
     OPEN_SETTINGS("فتح إعدادات AZOS"),
-    ROTATE_WALLPAPER("ضبط / تدوير الخلفية تلقائياً"),
+    ROTATE_WALLPAPER("تدوير الخلفية 90 درجة"),
     OPEN_REMOTE_MAPPER("فتح صفحة تخصيص الريموت")
 }
 
@@ -66,7 +66,8 @@ data class AzosConfig(
     val turboMode: Boolean = false,
     val wallpaperMode: WallpaperMode = WallpaperMode.SOLID_DARK,
     val wallpaperUri: String = "",
-    val wallpaperFitMode: WallpaperFitMode = WallpaperFitMode.AUTO_ROTATE_CROP,
+    val wallpaperFitMode: WallpaperFitMode = WallpaperFitMode.CENTER_CROP,
+    val wallpaperRotationDegrees: Int = 0,
     val wallpaperDimAlpha: Float = 0.40f,
     val glassTintHex: Long = 0xFF0C121CL,
     val glassOpacity: Float = 0.58f,

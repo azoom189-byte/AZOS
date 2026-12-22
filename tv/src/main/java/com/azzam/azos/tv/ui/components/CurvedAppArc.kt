@@ -2,9 +2,10 @@ package com.azzam.azos.tv.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,7 @@ import com.azzam.azos.tv.data.InstalledAppInfo
 import kotlin.math.abs
 
 /**
- * Curved left-edge arc of translucent glass app cards gliding smoothly inward as D-pad focus moves.
+ * Curved left-edge arc of translucent glass app cards with silky, weighted spring motion.
  */
 @Composable
 fun CurvedAppArc(
@@ -64,30 +65,37 @@ fun CurvedAppArc(
     val listState = rememberLazyListState()
     var focusedIndex by remember { mutableIntStateOf(0) }
 
+    val motionStiffness = if (turboMode) Spring.StiffnessMediumLow else Spring.StiffnessLow
+
     LazyColumn(
         state = listState,
-        modifier = modifier.width(210.dp),
-        contentPadding = PaddingValues(vertical = 48.dp, horizontal = 10.dp),
+        modifier = modifier.width(214.dp),
+        contentPadding = PaddingValues(top = 68.dp, bottom = 52.dp, start = 10.dp, end = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         itemsIndexed(apps, key = { _, item -> item.packageName }) { index, app ->
             var isFocused by remember { mutableStateOf(false) }
             val distance = abs(index - focusedIndex).coerceAtMost(4)
-            // Curved arc geometry: center focused item glides furthest inward from the left edge
             val targetArcOffset = when (distance) {
-                0 -> 44.dp
-                1 -> 24.dp
+                0 -> 46.dp
+                1 -> 26.dp
                 2 -> 10.dp
                 else -> 0.dp
             }
             val arcOffset by animateDpAsState(
                 targetValue = targetArcOffset,
-                animationSpec = tween(if (turboMode) 60 else 220),
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = motionStiffness
+                ),
                 label = "arc_offset"
             )
             val scale by animateFloatAsState(
-                targetValue = if (isFocused) 1.09f else (1f - distance * 0.04f).coerceAtLeast(0.86f),
-                animationSpec = tween(if (turboMode) 60 else 200),
+                targetValue = if (isFocused) 1.10f else (1f - distance * 0.04f).coerceAtLeast(0.86f),
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = motionStiffness
+                ),
                 label = "arc_scale"
             )
 

@@ -8,12 +8,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Environment
 import androidx.palette.graphics.Palette
 import com.azzam.azos.shared.model.AzosConfig
 import com.azzam.azos.shared.model.MediaNowPlaying
 import com.azzam.azos.shared.model.TvStatusSnapshot
-import com.azzam.azos.shared.model.WallpaperFitMode
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -107,6 +107,17 @@ object AzosRuntime {
         _events.tryEmit(event)
     }
 
+    fun copyPickedUriToMediaDir(context: Context, uri: Uri, fileName: String): File? {
+        return runCatching {
+            val dir = File(context.filesDir, "azos_media").apply { mkdirs() }
+            val out = File(dir, fileName)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (out.exists() && out.length() > 0) out else null
+        }.getOrNull()
+    }
+
     fun loadInstalledApps(context: Context): List<InstalledAppInfo> {
         val pm = context.packageManager
         val seen = LinkedHashMap<String, InstalledAppInfo>()
@@ -167,7 +178,7 @@ object AzosRuntime {
 
     suspend fun loadOptimized1080pBitmap(
         pathOrFile: File,
-        fitMode: WallpaperFitMode,
+        rotationDegrees: Int,
         turboMode: Boolean
     ): Pair<Bitmap?, Pair<Long, Long>?> = withContext(Dispatchers.IO) {
         if (!pathOrFile.exists()) return@withContext Pair(null, null)
@@ -186,8 +197,9 @@ object AzosRuntime {
             }
             var bmp = BitmapFactory.decodeFile(pathOrFile.absolutePath, opts) ?: return@withContext Pair(null, null)
 
-            if (fitMode == WallpaperFitMode.AUTO_ROTATE_CROP && bmp.height > bmp.width) {
-                val matrix = Matrix().apply { postRotate(90f) }
+            val deg = ((rotationDegrees % 360) + 360) % 360
+            if (deg != 0) {
+                val matrix = Matrix().apply { postRotate(deg.toFloat()) }
                 val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
                 if (rotated != bmp) bmp.recycle()
                 bmp = rotated

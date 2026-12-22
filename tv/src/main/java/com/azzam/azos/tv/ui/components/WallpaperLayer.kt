@@ -55,11 +55,16 @@ fun WallpaperLayer(
         config.wallpaperMode
     }
 
-    LaunchedEffect(config.wallpaperMode, config.wallpaperUri, config.wallpaperFitMode, config.turboMode) {
+    LaunchedEffect(
+        config.wallpaperMode,
+        config.wallpaperUri,
+        config.wallpaperRotationDegrees,
+        config.turboMode
+    ) {
         if (effectiveMode == WallpaperMode.LOCAL_IMAGE && config.wallpaperUri.isNotBlank()) {
             val (bmp, colors) = AzosRuntime.loadOptimized1080pBitmap(
                 File(config.wallpaperUri),
-                config.wallpaperFitMode,
+                config.wallpaperRotationDegrees,
                 config.turboMode
             )
             bitmap = bmp
@@ -80,7 +85,7 @@ fun WallpaperLayer(
             if (cached != null && cached.exists()) {
                 val (bmp, colors) = AzosRuntime.loadOptimized1080pBitmap(
                     cached,
-                    config.wallpaperFitMode,
+                    config.wallpaperRotationDegrees,
                     config.turboMode
                 )
                 bitmap = bmp
@@ -91,26 +96,27 @@ fun WallpaperLayer(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().background(Color(0xFF070A10))) {
         when {
             (effectiveMode == WallpaperMode.LOCAL_VIDEO || effectiveMode == WallpaperMode.CLOUD_VIDEO) &&
                 config.wallpaperUri.isNotBlank() && isScreenActive -> {
                 HardwareVideoWallpaper(
                     uriString = config.wallpaperUri,
+                    fitMode = config.wallpaperFitMode,
                     modifier = Modifier.fillMaxSize()
                 )
             }
             bitmap != null -> {
                 val contentScale = when (config.wallpaperFitMode) {
-                    WallpaperFitMode.AMBIENT_BLUR_FILL -> ContentScale.Fit
-                    else -> ContentScale.Crop
+                    WallpaperFitMode.CENTER_CROP -> ContentScale.Crop
+                    WallpaperFitMode.AMBIENT_BLUR_FILL, WallpaperFitMode.FIT_ORIGINAL -> ContentScale.Fit
                 }
                 if (config.wallpaperFitMode == WallpaperFitMode.AMBIENT_BLUR_FILL) {
                     Image(
                         bitmap = bitmap!!.asImageBitmap(),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alpha = 0.35f,
+                        alpha = 0.28f,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -137,16 +143,15 @@ fun WallpaperLayer(
             }
         }
 
-        // Soft vignette for crisp readability of white Arabic typography
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            Color.Black.copy(alpha = (config.wallpaperDimAlpha + 0.16f).coerceIn(0.1f, 0.85f)),
+                            Color.Black.copy(alpha = (config.wallpaperDimAlpha + 0.14f).coerceIn(0.1f, 0.85f)),
                             Color.Black.copy(alpha = config.wallpaperDimAlpha.coerceIn(0.05f, 0.75f)),
-                            Color.Black.copy(alpha = (config.wallpaperDimAlpha + 0.14f).coerceIn(0.1f, 0.85f))
+                            Color.Black.copy(alpha = (config.wallpaperDimAlpha + 0.12f).coerceIn(0.1f, 0.85f))
                         )
                     )
                 )
@@ -155,7 +160,11 @@ fun WallpaperLayer(
 }
 
 @Composable
-private fun HardwareVideoWallpaper(uriString: String, modifier: Modifier = Modifier) {
+private fun HardwareVideoWallpaper(
+    uriString: String,
+    fitMode: WallpaperFitMode,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val exoPlayer = remember(uriString) {
         ExoPlayer.Builder(context).build().apply {
@@ -175,12 +184,18 @@ private fun HardwareVideoWallpaper(uriString: String, modifier: Modifier = Modif
         }
     }
 
+    val resizeMode = when (fitMode) {
+        WallpaperFitMode.CENTER_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        WallpaperFitMode.AMBIENT_BLUR_FILL, WallpaperFitMode.FIT_ORIGINAL -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
+
     AndroidView(
         modifier = modifier,
+        update = { view -> view.resizeMode = resizeMode },
         factory = { ctx ->
             PlayerView(ctx).apply {
                 useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.resizeMode = resizeMode
                 player = exoPlayer
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,

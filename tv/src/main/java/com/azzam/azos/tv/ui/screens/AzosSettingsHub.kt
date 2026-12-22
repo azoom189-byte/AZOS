@@ -3,6 +3,8 @@ package com.azzam.azos.tv.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,9 +106,38 @@ fun AzosSettingsHub(
     var activeTab by remember { mutableStateOf(SettingsTab.APPEARANCE) }
     var statusMessage by remember { mutableStateOf("") }
 
-    val localFonts = remember { AzosRuntime.scanLocalFiles(context, setOf("ttf", "otf")) }
-    val localImages = remember { AzosRuntime.scanLocalFiles(context, setOf("jpg", "jpeg", "png", "webp")) }
-    val localVideos = remember { AzosRuntime.scanLocalFiles(context, setOf("mp4", "mkv", "webm")) }
+    // Native Android TV System File Pickers (work on Google TV 14 without scoped storage errors!)
+    val pickImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val saved = AzosRuntime.copyPickedUriToMediaDir(context, uri, "tv_wall_${System.currentTimeMillis()}.jpg")
+            if (saved != null) {
+                onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.LOCAL_IMAGE, wallpaperUri = saved.absolutePath, wallpaperRotationDegrees = 0) }
+                statusMessage = "تم تعيين الصورة كخلفية!"
+            }
+        }
+    }
+    val pickVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val saved = AzosRuntime.copyPickedUriToMediaDir(context, uri, "tv_vid_${System.currentTimeMillis()}.mp4")
+            if (saved != null) {
+                onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.LOCAL_VIDEO, wallpaperUri = saved.absolutePath) }
+                statusMessage = "تم تعيين الفيديو كخلفية!"
+            }
+        }
+    }
+    val pickFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val saved = AzosRuntime.copyPickedUriToMediaDir(context, uri, "tv_font_${System.currentTimeMillis()}.ttf")
+            if (saved != null) {
+                onUpdateConfig { it.copy(customFontPath = saved.absolutePath) }
+                statusMessage = "تم تطبيق الخط الجديد بنجاح!"
+            }
+        }
+    }
+
+    val localFonts = remember(config.customFontPath) { AzosRuntime.scanLocalFiles(context, setOf("ttf", "otf")) }
+    val localImages = remember(config.wallpaperUri) { AzosRuntime.scanLocalFiles(context, setOf("jpg", "jpeg", "png", "webp")) }
+    val localVideos = remember(config.wallpaperUri) { AzosRuntime.scanLocalFiles(context, setOf("mp4", "mkv", "webm")) }
     val localTxts = remember { AzosRuntime.scanLocalFiles(context, setOf("txt")) }
 
     Column(
@@ -151,6 +182,38 @@ fun AzosSettingsHub(
             ) {
                 when (activeTab) {
                     SettingsTab.APPEARANCE -> {
+                        item {
+                            SectionHeader("اختيار خلفية من ملفات التلفزيون مباشرة", secondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsTileButton("اختر صورة من الجهاز", primary, glassTint, false) {
+                                    runCatching { pickImageLauncher.launch(arrayOf("image/*")) }
+                                        .onFailure { statusMessage = "ارفع الصورة بضغطة زر من تطبيق AZOS Remote على جوالك" }
+                                }
+                                SettingsTileButton("اختر فيديو MP4 من الجهاز", secondary, glassTint, false) {
+                                    runCatching { pickVideoLauncher.launch(arrayOf("video/*")) }
+                                        .onFailure { statusMessage = "ارفع الفيديو بضغطة زر من تطبيق AZOS Remote على جوالك" }
+                                }
+                                SettingsTileButton("خلفية داكنة صافية", primary, glassTint, config.wallpaperMode == WallpaperMode.SOLID_DARK) {
+                                    onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.SOLID_DARK, wallpaperUri = "") }
+                                }
+                            }
+                        }
+
+                        item {
+                            SectionHeader("ضبط الأبعاد (1920×1080) وتدوير الصورة (${config.wallpaperRotationDegrees}°)", secondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsTileButton("ملء الشاشة (قص ذكي)", primary, glassTint, config.wallpaperFitMode == WallpaperFitMode.CENTER_CROP) {
+                                    onUpdateConfig { it.copy(wallpaperFitMode = WallpaperFitMode.CENTER_CROP) }
+                                }
+                                SettingsTileButton("كاملة + أطراف ضبابية", primary, glassTint, config.wallpaperFitMode == WallpaperFitMode.AMBIENT_BLUR_FILL) {
+                                    onUpdateConfig { it.copy(wallpaperFitMode = WallpaperFitMode.AMBIENT_BLUR_FILL) }
+                                }
+                                SettingsTileButton("تدوير 90°", secondary, glassTint, false) {
+                                    onUpdateConfig { it.copy(wallpaperRotationDegrees = (it.wallpaperRotationDegrees + 90) % 360) }
+                                }
+                            }
+                        }
+
                         item { SectionHeader("لون الزجاج الشفاف للانشر بالكامل", secondary) }
                         items(glassTintPresets) { (name, hex) ->
                             SettingsColorButton(
@@ -200,25 +263,13 @@ fun AzosSettingsHub(
                         }
 
                         item {
-                            SectionHeader("ضبط أبعاد الخلفية تلقائياً (1920×1080)", secondary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SettingsTileButton("تدوير وتعبئة ذكية", primary, glassTint, config.wallpaperFitMode == WallpaperFitMode.AUTO_ROTATE_CROP) {
-                                    onUpdateConfig { it.copy(wallpaperFitMode = WallpaperFitMode.AUTO_ROTATE_CROP) }
-                                }
-                                SettingsTileButton("تمديد ضبابي للأطراف", primary, glassTint, config.wallpaperFitMode == WallpaperFitMode.AMBIENT_BLUR_FILL) {
-                                    onUpdateConfig { it.copy(wallpaperFitMode = WallpaperFitMode.AMBIENT_BLUR_FILL) }
-                                }
-                            }
-                        }
-
-                        item {
                             var cloudUrl by remember { mutableStateOf(if (config.wallpaperUri.startsWith("http")) config.wallpaperUri else "") }
                             SectionHeader("رابط خلفية سحابية (صورة أو فيديو MP4)", secondary)
                             AzosInputField(cloudUrl, { cloudUrl = it }, "https://raw.githubusercontent.com/.../wall.jpg")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SettingsTileButton("تعيين كصورة سحابية", primary, glassTint, false) {
                                     if (cloudUrl.startsWith("http")) {
-                                        onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.CLOUD_IMAGE, wallpaperUri = cloudUrl.trim()) }
+                                        onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.CLOUD_IMAGE, wallpaperUri = cloudUrl.trim(), wallpaperRotationDegrees = 0) }
                                         statusMessage = "تم تفعيل الخلفية السحابية"
                                     }
                                 }
@@ -228,23 +279,20 @@ fun AzosSettingsHub(
                                         statusMessage = "تم تفعيل خلفية الفيديو السحابية"
                                     }
                                 }
-                                SettingsTileButton("خلفية داكنة صافية", primary, glassTint, config.wallpaperMode == WallpaperMode.SOLID_DARK) {
-                                    onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.SOLID_DARK, wallpaperUri = "") }
-                                }
                             }
                         }
 
                         if (localImages.isNotEmpty()) {
-                            item { SectionHeader("صور موجودة في جهازك / الفلاشة", primary) }
+                            item { SectionHeader("صور محفوظة في AZOS", primary) }
                             items(localImages.take(12)) { img ->
                                 SettingsTileButton("صورة: ${img.name}", primary, glassTint, config.wallpaperUri == img.absolutePath, Modifier.fillMaxWidth()) {
-                                    onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.LOCAL_IMAGE, wallpaperUri = img.absolutePath) }
+                                    onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.LOCAL_IMAGE, wallpaperUri = img.absolutePath, wallpaperRotationDegrees = 0) }
                                 }
                             }
                         }
 
                         if (localVideos.isNotEmpty()) {
-                            item { SectionHeader("فيديوهات MP4 في جهازك / الفلاشة", secondary) }
+                            item { SectionHeader("فيديوهات محفوظة في AZOS", secondary) }
                             items(localVideos.take(8)) { vid ->
                                 SettingsTileButton("فيديو: ${vid.name}", secondary, glassTint, config.wallpaperUri == vid.absolutePath, Modifier.fillMaxWidth()) {
                                     onUpdateConfig { it.copy(wallpaperMode = WallpaperMode.LOCAL_VIDEO, wallpaperUri = vid.absolutePath) }
@@ -256,8 +304,14 @@ fun AzosSettingsHub(
                     SettingsTab.FONTS_QUOTES -> {
                         item {
                             SectionHeader("الخط المخصص (.ttf / .otf)", secondary)
-                            SettingsTileButton("الخط الافتراضي للنظام", primary, glassTint, config.customFontPath.isBlank(), Modifier.fillMaxWidth()) {
-                                onUpdateConfig { it.copy(customFontPath = "") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsTileButton("اختر خط (.ttf/.otf) من الملفات", secondary, glassTint, false) {
+                                    runCatching { pickFontLauncher.launch(arrayOf("*/*")) }
+                                        .onFailure { statusMessage = "ارفع ملف الخط .ttf من تطبيق AZOS Remote على جوالك" }
+                                }
+                                SettingsTileButton("الخط الافتراضي", primary, glassTint, config.customFontPath.isBlank()) {
+                                    onUpdateConfig { it.copy(customFontPath = "") }
+                                }
                             }
                         }
                         items(localFonts) { fontFile ->
@@ -502,6 +556,13 @@ fun AzosSettingsHub(
                         item { SectionHeader("اختصارات سريعة لإعدادات النظام", secondary) }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SettingsTileButton("تعيين AZOS كلانشر رئيسي دائم", secondary, glassTint, false, Modifier.fillMaxWidth()) {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }.onFailure {
+                                        statusMessage = "في Google TV 14، فعّل اللانشر الدائم عبر ADB بأمر واحد (عطّلت Google TV Launcher)"
+                                    }
+                                }
                                 SettingsTileButton("إعدادات الشبكة والواي فاي", primary, glassTint, false, Modifier.fillMaxWidth()) {
                                     runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 }

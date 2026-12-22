@@ -23,7 +23,6 @@ import androidx.core.content.ContextCompat
 import com.azzam.azos.shared.ai.AzosAiClient
 import com.azzam.azos.shared.model.RemoteActionType
 import com.azzam.azos.shared.model.RemoteButtonMapping
-import com.azzam.azos.shared.model.WallpaperFitMode
 import com.azzam.azos.shared.model.XiaomiRemoteButton
 import com.azzam.azos.shared.quotes.QuoteEngine
 import com.azzam.azos.tv.data.AzosBusEvent
@@ -99,12 +98,7 @@ class TvMainActivity : ComponentActivity() {
                         }
                         "rotate_wallpaper" -> {
                             AzosRuntime.updateConfig(this@TvMainActivity) {
-                                val nextFit = if (it.wallpaperFitMode == WallpaperFitMode.AUTO_ROTATE_CROP) {
-                                    WallpaperFitMode.AMBIENT_BLUR_FILL
-                                } else {
-                                    WallpaperFitMode.AUTO_ROTATE_CROP
-                                }
-                                it.copy(wallpaperFitMode = nextFit)
+                                it.copy(wallpaperRotationDegrees = (it.wallpaperRotationDegrees + 90) % 360)
                             }
                         }
                         "open_settings" -> route = TvOverlayRoute.SETTINGS
@@ -140,7 +134,7 @@ class TvMainActivity : ComponentActivity() {
                     return
                 }
                 if (!SpeechRecognizer.isRecognitionAvailable(this@TvMainActivity)) {
-                    showTransientReaction("يمكنك إرسال أوامر للمساعد من تطبيق الجوال AZOS")
+                    showTransientReaction("أرسل أوامرك للمساعد من تطبيق AZOS Remote على جوالك")
                     return
                 }
                 isListening = true
@@ -196,14 +190,9 @@ class TvMainActivity : ComponentActivity() {
                             }
                             AzosBusEvent.RotateWallpaper -> {
                                 AzosRuntime.updateConfig(this@TvMainActivity) {
-                                    val next = if (it.wallpaperFitMode == WallpaperFitMode.AUTO_ROTATE_CROP) {
-                                        WallpaperFitMode.AMBIENT_BLUR_FILL
-                                    } else {
-                                        WallpaperFitMode.AUTO_ROTATE_CROP
-                                    }
-                                    it.copy(wallpaperFitMode = next)
+                                    it.copy(wallpaperRotationDegrees = (it.wallpaperRotationDegrees + 90) % 360)
                                 }
-                                showTransientReaction("تم ضبط أبعاد الخلفية")
+                                showTransientReaction("تم تدوير الخلفية 90 درجة")
                             }
                             is AzosBusEvent.RunAiTextCommand -> executeAiQuery(ev.text)
                             is AzosBusEvent.ShowReaction -> showTransientReaction(ev.text)
@@ -301,7 +290,6 @@ class TvMainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Immediately pause & release any video wallpaper decoder when leaving Home to save RAM!
         isForegroundState.value = false
     }
 

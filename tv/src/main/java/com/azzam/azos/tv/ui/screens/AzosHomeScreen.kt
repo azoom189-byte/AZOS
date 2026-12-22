@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,7 +78,7 @@ fun AzosHomeScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top breathing kinetic light ribbon (AI living presence)
+        // Top breathing kinetic light ribbon + AI response pill positioned cleanly below toolbar
         KineticLightRibbon(
             primaryColor = primary,
             secondaryColor = secondary,
@@ -91,11 +90,11 @@ fun AzosHomeScreen(
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
-        // Top-right quick bar: Settings + Remote Remapper + Turbo Mode + AI Assistant
+        // Top-right quick bar
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 22.dp, end = 28.dp),
+                .padding(top = 14.dp, end = 26.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -163,29 +162,16 @@ fun AzosHomeScreen(
                 .padding(end = 36.dp)
         )
 
-        // Bottom dual signature requested by Azzam: English on one side, Arabic on the other
-        Row(
+        // Single refined, subtle signature on bottom-right (zero overlap with apps on the left)
+        Text(
+            text = "AZOS  •  صُنع بواسطة عزام المطيري",
+            color = Color.White.copy(alpha = 0.56f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Normal,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "AZOS  •  MADE BY AZZAM AL-MUTAIRI",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.2.sp
-            )
-            Text(
-                text = "صُنع بواسطة عزام المطيري  •  AZOS",
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = 12.dp)
+        )
     }
 }
 

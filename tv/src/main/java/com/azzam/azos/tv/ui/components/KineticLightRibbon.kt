@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -36,11 +37,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Razor-thin breathing kinetic light ribbon along the top edge (replaces any Siri-like orb).
+ * Razor-thin breathing kinetic light ribbon along the top edge, with the AI response pill
+ * placed cleanly BELOW the top toolbar so it never overlaps any top buttons.
  */
 @Composable
 fun KineticLightRibbon(
@@ -107,15 +111,16 @@ fun KineticLightRibbon(
             val pillLabel = if (isListening) "أسمعك يا عزام..." else reactionText.orEmpty()
             Row(
                 modifier = Modifier
-                    .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(glassTint.copy(alpha = (glassOpacity + 0.14f).coerceIn(0.35f, 0.88f)))
+                    .padding(top = 64.dp, start = 24.dp, end = 24.dp)
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(glassTint.copy(alpha = (glassOpacity + 0.20f).coerceIn(0.45f, 0.92f)))
                     .border(
                         width = 1.2.dp,
                         brush = Brush.horizontalGradient(listOf(primaryColor, secondaryColor)),
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(24.dp)
                     )
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -129,8 +134,11 @@ fun KineticLightRibbon(
                 Text(
                     text = pillLabel,
                     color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
         }

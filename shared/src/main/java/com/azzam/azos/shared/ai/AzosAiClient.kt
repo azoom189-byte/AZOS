@@ -12,6 +12,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object AzosAiClient {
@@ -36,12 +39,12 @@ object AzosAiClient {
         config: AzosConfig,
         installedApps: List<Pair<String, String>>
     ): AiActionResult {
-        val local = tryLocalCommand(userText, installedApps)
+        val local = tryLocalCommand(userText, config, installedApps)
         if (local != null) return local
 
         if (config.aiProvider == AiProvider.LOCAL_OFFLINE || config.apiKey.isBlank()) {
             return AiActionResult(
-                replyText = "سمعتك يا ${config.userName}: \"$userText\" — أضف مفتاح API مجاني (Gemini أو Groq) من خانة المساعد عشان أجاوبك بذكاء كامل.",
+                replyText = "سمعتك يا ${config.userName}! جرب تقولي: افتح يوتيوب، افتح BitChord، ارفع الصوت، غيّر العبارة، أو فعّل وضع السرعة.",
                 action = "reply"
             )
         }
@@ -49,9 +52,9 @@ object AzosAiClient {
         val appListHint = installedApps.take(25).joinToString(", ") { "${it.first} (${it.second})" }
         val systemPrompt = """
             أنت مساعد AZOS الذكي المدمج في نظام تلفزيون عزام المطيري.
-            تحدث بلهجة سعودية ذكية ومختصرة وراقية (سطر أو سطرين فقط).
-            أجب دائماً بصيغة JSON فقط بدون أي نص خارج JSON:
-            {"reply":"ردك القصير بالعربي","action":"reply|open_app|toggle_turbo|next_quote|rotate_wallpaper|volume_up|volume_down|volume_mute|open_settings|remap_button","target":"اسم الحزمة أو اسم الزر مثل NETFLIX أو XIAOMI_TV_PLUS أو YOUTUBE","extra":"اسم التطبيق أو الإجراء عند remap_button"}
+            تحدث بلهجة سعودية ذكية ومختصرة وراقية (جملة واحدة أو جملتين فقط).
+            أجب بصيغة JSON فقط بدون أي نص خارج JSON:
+            {"reply":"ردك القصير بالعربي","action":"reply|open_app|toggle_turbo|next_quote|rotate_wallpaper|volume_up|volume_down|volume_mute|open_settings|remap_button","target":"اسم الحزمة أو الزر","extra":"التطبيق عند remap_button"}
             التطبيقات المثبتة: $appListHint
         """.trimIndent()
 
@@ -75,9 +78,10 @@ object AzosAiClient {
                 AiProvider.LOCAL_OFFLINE -> ""
             }
             parseJsonAction(rawReply)
-        }.getOrElse {
+        }.getOrElse { err ->
+            val msg = err.message.orEmpty().take(80)
             AiActionResult(
-                replyText = "تعذر الاتصال بالسحابة حالياً، لكن الأوامر المحلية شغالة معك.",
+                replyText = if (msg.isNotBlank()) "مشكلة في الاتصال بالمساعد: $msg" else "تعذر الاتصال بالمزود السحابي، تأكد من المفتاح والإنترنت.",
                 action = "reply"
             )
         }
@@ -122,12 +126,26 @@ object AzosAiClient {
 
     private fun tryLocalCommand(
         text: String,
+        config: AzosConfig,
         installedApps: List<Pair<String, String>>
     ): AiActionResult? {
         val q = text.trim().lowercase()
 
+        if (q.contains("السلام عليكم") || q.contains("مرحبا") || q.contains("هلا") || q.contains("اهلا")) {
+            return AiActionResult("وعليكم السلام وهلا والله يا ${config.userName}! آمرني وش تبي أشغّل لك؟", "reply")
+        }
+        if (q.contains("كيف حالك") || q.contains("شلونك") || q.contains("اخبارك") || q.contains("أخبارك")) {
+            return AiActionResult("بخير وعافية يا ${config.userName}، جاهز لخدمتك في AZOS.", "reply")
+        }
+        if (q.contains("وش اسمك") || q.contains("من انت") || q.contains("مين انت")) {
+            return AiActionResult("أنا مساعد AZOS الذكي المخصص لتلفزيون عزام المطيري.", "reply")
+        }
+        if (q.contains("كم الساعة") || q.contains("الوقت")) {
+            val now = SimpleDateFormat("hh:mm a", Locale("ar")).format(Date())
+            return AiActionResult("الساعة الحين $now.", "reply")
+        }
         if (q.contains("وضع السرعة") || q.contains("تيربو") || q.contains("turbo") || q.contains("سرع النظام")) {
-            return AiActionResult("أبشر، فعّلت وضع السرعة القصوى ونزّلت استهلاك الرام.", "toggle_turbo")
+            return AiActionResult("أبشر، بدّلت وضع السرعة القصوى ونظّفت الرام.", "toggle_turbo")
         }
         if (q.contains("ارفع الصوت") || q.contains("علي الصوت") || q.contains("volume up")) {
             return AiActionResult("رفعت الصوت لك.", "volume_up")
@@ -138,8 +156,8 @@ object AzosAiClient {
         if (q.contains("اكتم") || q.contains("كتم") || q.contains("mute")) {
             return AiActionResult("كتمت الصوت.", "volume_mute")
         }
-        if (q.contains("اضبط الخلفية") || q.contains("تدوير الخلفية") || q.contains("ابعاد الخلفية") || q.contains("أبعاد الخلفية")) {
-            return AiActionResult("ضبطت أبعاد الخلفية لـ 1080p.", "rotate_wallpaper")
+        if (q.contains("دور الخلفية") || q.contains("تدوير الخلفية") || q.contains("اضبط الخلفية") || q.contains("ابعاد الخلفية")) {
+            return AiActionResult("دوّرت وضبطت أبعاد الخلفية لك.", "rotate_wallpaper")
         }
         if (q.contains("عبارة") || q.contains("بيت شعر") || q.contains("اقتباس")) {
             return AiActionResult("تفضل عبارة جديدة على شاشتك.", "next_quote")
@@ -179,26 +197,39 @@ object AzosAiClient {
 
     private suspend fun callGeminiFree(apiKey: String, systemPrompt: String, userText: String): String =
         withContext(Dispatchers.IO) {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey"
-            val payload = JsonObject().apply {
-                add("contents", gson.toJsonTree(listOf(
-                    mapOf("role" to "user", "parts" to listOf(mapOf("text" to "$systemPrompt\n\nالمستخدم: $userText")))
-                )))
+            val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
+            var lastError = "تعذر الاتصال بـ Gemini"
+            for (model in models) {
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${apiKey.trim()}"
+                val payload = JsonObject().apply {
+                    add("contents", gson.toJsonTree(listOf(
+                        mapOf("role" to "user", "parts" to listOf(mapOf("text" to "$systemPrompt\n\nالمستخدم: $userText")))
+                    )))
+                }
+                val req = Request.Builder()
+                    .url(url)
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        val root = JsonParser.parseString(body).asJsonObject
+                        val text = root.getAsJsonArray("candidates")
+                            ?.firstOrNull()?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.firstOrNull()?.asJsonObject
+                            ?.get("text")?.asString.orEmpty()
+                        if (text.isNotBlank()) return@withContext text
+                    } else {
+                        lastError = runCatching {
+                            JsonParser.parseString(body).asJsonObject
+                                .getAsJsonObject("error")?.get("message")?.asString
+                        }.getOrNull() ?: "HTTP ${resp.code}"
+                    }
+                }
             }
-            val req = Request.Builder()
-                .url(url)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val root = JsonParser.parseString(body).asJsonObject
-                root.getAsJsonArray("candidates")
-                    ?.firstOrNull()?.asJsonObject
-                    ?.getAsJsonObject("content")
-                    ?.getAsJsonArray("parts")
-                    ?.firstOrNull()?.asJsonObject
-                    ?.get("text")?.asString.orEmpty()
-            }
+            error(lastError)
         }
 
     private suspend fun callOpenAiCompatible(
@@ -218,12 +249,13 @@ object AzosAiClient {
         )
         val req = Request.Builder()
             .url(url)
-            .header("Authorization", "Bearer $apiKey")
+            .header("Authorization", "Bearer ${apiKey.trim()}")
             .header("Content-Type", "application/json")
             .post(gson.toJson(payload).toRequestBody(jsonMediaType))
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("HTTP ${resp.code}")
             val root = JsonParser.parseString(body).asJsonObject
             root.getAsJsonArray("choices")
                 ?.firstOrNull()?.asJsonObject
@@ -246,6 +278,6 @@ object AzosAiClient {
                 )
             }
         }
-        return AiActionResult(replyText = raw.trim().ifBlank { "تم." }, action = "reply")
+        return AiActionResult(replyText = raw.trim().ifBlank { "ما وصلني رد واضح، جرّب تسألني مرة ثانية." }, action = "reply")
     }
 }
