@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.AZOSPhone" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF070A10</item>
+    </style>
+</resources>

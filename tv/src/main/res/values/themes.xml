@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.AZOS" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF070A10</item>
+        <item name="android:colorBackground">#FF070A10</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
