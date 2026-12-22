@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.drawable.Drawable
+import android.media.session.MediaController
 import android.net.Uri
 import android.os.Environment
 import androidx.palette.graphics.Palette
@@ -31,12 +32,26 @@ data class InstalledAppInfo(
     val icon: Drawable? = null
 )
 
+data class LiveMediaState(
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val packageName: String = "",
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val albumArt: Bitmap? = null,
+    val dominantColorHex: Long = 0xFF1A3A1EL,
+    val secondaryColorHex: Long = 0xFF0A160CL
+)
+
 sealed class AzosBusEvent {
     data object OpenAssistant : AzosBusEvent()
     data object ToggleTurbo : AzosBusEvent()
     data object NextQuote : AzosBusEvent()
     data object OpenSettings : AzosBusEvent()
     data object OpenRemoteMapper : AzosBusEvent()
+    data object OpenMusicStage : AzosBusEvent()
     data object RotateWallpaper : AzosBusEvent()
     data class RunAiTextCommand(val text: String) : AzosBusEvent()
     data class ShowReaction(val text: String, val accentHex: Long? = null) : AzosBusEvent()
@@ -53,11 +68,17 @@ object AzosRuntime {
     private val _nowPlaying = MutableStateFlow(MediaNowPlaying())
     val nowPlaying = _nowPlaying.asStateFlow()
 
+    private val _liveMedia = MutableStateFlow(LiveMediaState())
+    val liveMedia = _liveMedia.asStateFlow()
+
     private val _dynamicColors = MutableStateFlow(Pair(0xFF38BDF8L, 0xFFF59E0BL))
     val dynamicColors = _dynamicColors.asStateFlow()
 
     private val _events = MutableSharedFlow<AzosBusEvent>(extraBufferCapacity = 16)
     val events = _events.asSharedFlow()
+
+    @Volatile
+    private var activeMediaController: MediaController? = null
 
     @Volatile
     private var initialized = false
@@ -93,6 +114,38 @@ object AzosRuntime {
         _config.value = newConfig
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_CONFIG, gson.toJson(newConfig)).apply()
+    }
+
+    fun setActiveMediaController(controller: MediaController?) {
+        activeMediaController = controller
+    }
+
+    fun mediaPlayPause() {
+        val ctrl = activeMediaController ?: return
+        runCatching {
+            if (_liveMedia.value.isPlaying) ctrl.transportControls.pause()
+            else ctrl.transportControls.play()
+        }
+    }
+
+    fun mediaNext() {
+        runCatching { activeMediaController?.transportControls?.skipToNext() }
+    }
+
+    fun mediaPrevious() {
+        runCatching { activeMediaController?.transportControls?.skipToPrevious() }
+    }
+
+    fun updateLiveMedia(state: LiveMediaState) {
+        _liveMedia.value = state
+        _nowPlaying.value = MediaNowPlaying(
+            title = state.title,
+            artist = state.artist,
+            packageName = state.packageName,
+            isPlaying = state.isPlaying,
+            dominantColorHex = state.dominantColorHex,
+            secondaryColorHex = state.secondaryColorHex
+        )
     }
 
     fun updateNowPlaying(media: MediaNowPlaying) {

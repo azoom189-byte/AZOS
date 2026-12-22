@@ -2,40 +2,16 @@ package com.azzam.azos.tv.service
 
 import android.content.ComponentName
 import android.content.Context
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.service.notification.NotificationListenerService
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.palette.graphics.Palette
-import com.azzam.azos.shared.ai.AzosAiClient
-import com.azzam.azos.shared.model.AccentMode
-import com.azzam.azos.shared.model.MediaNowPlaying
-import com.azzam.azos.tv.data.AzosBusEvent
 import com.azzam.azos.tv.data.AzosRuntime
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import com.azzam.azos.tv.data.LiveMediaState
 
 class AzosMediaObserverService : NotificationListenerService() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var lastAnnouncedKey: String = ""
-    private var activeOverlayView: View? = null
 
     private val sessionListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         attachToControllers(controllers.orEmpty())
@@ -55,135 +31,58 @@ class AzosMediaObserverService : NotificationListenerService() {
     private fun attachToControllers(controllers: List<MediaController>) {
         val active = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull() ?: return
+        } ?: controllers.firstOrNull()
 
-        handleMetadata(active.packageName, active.metadata, active.playbackState?.state == PlaybackState.STATE_PLAYING)
+        AzosRuntime.setActiveMediaController(active)
+        if (active == null) return
+
+        publishState(active)
         active.registerCallback(object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) {
-                handleMetadata(active.packageName, metadata, active.playbackState?.state == PlaybackState.STATE_PLAYING)
+                publishState(active)
+            }
+
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                publishState(active)
             }
         })
     }
 
-    private fun handleMetadata(pkg: String, metadata: MediaMetadata?, isPlaying: Boolean) {
-        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
-        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
-        if (title.isBlank()) return
+    private fun publishState(controller: MediaController) {
+        val meta = controller.metadata
+        val pb = controller.playbackState
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
+        val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty().trim()
+        val duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val position = pb?.position ?: 0L
+        val isPlaying = pb?.state == PlaybackState.STATE_PLAYING
+        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
 
-        var dominantHex: Long? = null
-        var secondaryHex: Long? = null
-        val art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        var domHex = 0xFF1D3B20L
+        var secHex = 0xFF0A160CL
         if (art != null) {
-            val pal = Palette.from(art).maximumColorCount(6).generate()
-            dominantHex = (pal.getVibrantColor(0xFF38BDF8.toInt()).toLong() and 0xFFFFFFFFL)
-            secondaryHex = (pal.getLightVibrantColor(0xFFF59E0B.toInt()).toLong() and 0xFFFFFFFFL)
-            if (AzosRuntime.config.value.accentMode == AccentMode.REACTIVE_MEDIA) {
-                AzosRuntime.updateDynamicColors(dominantHex, secondaryHex)
+            runCatching {
+                val pal = Palette.from(art).maximumColorCount(8).generate()
+                domHex = (pal.getDarkVibrantColor(pal.getVibrantColor(0xFF1D3B20.toInt())).toLong() and 0xFFFFFFFFL)
+                secHex = (pal.getDarkMutedColor(0xFF0A160C.toInt()).toLong() and 0xFFFFFFFFL)
             }
         }
 
-        AzosRuntime.updateNowPlaying(
-            MediaNowPlaying(
+        AzosRuntime.updateLiveMedia(
+            LiveMediaState(
                 title = title,
                 artist = artist,
-                packageName = pkg,
+                album = album,
+                packageName = controller.packageName,
                 isPlaying = isPlaying,
-                dominantColorHex = dominantHex,
-                secondaryColorHex = secondaryHex
+                positionMs = position,
+                durationMs = duration,
+                albumArt = art,
+                dominantColorHex = domHex,
+                secondaryColorHex = secHex
             )
         )
-
-        val key = "$pkg::$title::$artist"
-        if (key == lastAnnouncedKey || !isPlaying) return
-        lastAnnouncedKey = key
-
-        val cfg = AzosRuntime.config.value
-        if (!cfg.reactiveMediaEnabled) return
-
-        serviceScope.launch {
-            val reaction = AzosAiClient.generateMediaReaction(title, artist, cfg)
-            AzosRuntime.emitEvent(AzosBusEvent.ShowReaction(reaction, dominantHex))
-            if (cfg.showRibbonOverlay && !cfg.turboMode) {
-                showReactiveGlassOverlay(reaction, dominantHex ?: cfg.primaryAccentHex)
-            }
-        }
-    }
-
-    private fun showReactiveGlassOverlay(message: String, accentHex: Long) {
-        if (!Settings.canDrawOverlays(this)) return
-        mainHandler.post {
-            dismissOverlay()
-            runCatching {
-                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                val container = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(36, 16, 36, 16)
-                    background = GradientDrawable().apply {
-                        cornerRadius = 60f
-                        setColor(Color.argb(205, 12, 18, 28))
-                        setStroke(3, accentHex.toInt())
-                    }
-                    alpha = 0f
-                }
-
-                val pulseDot = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(16, 16).apply { marginEnd = 18 }
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(accentHex.toInt())
-                    }
-                }
-
-                val label = TextView(this).apply {
-                    text = message
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                    maxLines = 1
-                }
-
-                container.addView(pulseDot)
-                container.addView(label)
-
-                val params = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = 26
-                }
-
-                wm.addView(container, params)
-                activeOverlayView = container
-                container.animate().alpha(1f).setDuration(350).start()
-
-                mainHandler.postDelayed({
-                    container.animate().alpha(0f).setDuration(400).withEndAction {
-                        dismissOverlay()
-                    }.start()
-                }, 4800)
-            }
-        }
-    }
-
-    private fun dismissOverlay() {
-        val view = activeOverlayView ?: return
-        activeOverlayView = null
-        runCatching {
-            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.removeView(view)
-        }
-    }
-
-    override fun onDestroy() {
-        dismissOverlay()
-        serviceScope.cancel()
-        super.onDestroy()
     }
 }

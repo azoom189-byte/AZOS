@@ -26,13 +26,20 @@ class AzosRemoteAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
         if (!AzosRuntime.config.value.overrideSystemHome) return
 
+        val type = event.eventType
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) return
+
         val pkg = event.packageName?.toString().orEmpty()
+            .ifBlank { rootInActiveWindow?.packageName?.toString().orEmpty() }
+
         if (pkg in stockLaunchers) {
             val now = System.currentTimeMillis()
-            if (now - lastHomeRedirectMs > 600L) {
+            if (now - lastHomeRedirectMs > 450L) {
                 lastHomeRedirectMs = now
                 bringAzosToFront("")
             }

@@ -571,6 +571,13 @@ fun AzosSettingsHub(
                                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                     }
                                 }
+                                SettingsTileButton("تفعيل إذن قراءة الأغاني (لوضع آبل ميوزك)", primary, glassTint, false, Modifier.fillMaxWidth()) {
+                                    runCatching {
+                                        context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }.onFailure {
+                                        statusMessage = "افتح إعدادات النظام -> التطبيقات -> وصول خاص -> الوصول للإشعارات -> AZOS"
+                                    }
+                                }
                                 SettingsTileButton("إعدادات الشبكة والواي فاي", primary, glassTint, false, Modifier.fillMaxWidth()) {
                                     runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 }

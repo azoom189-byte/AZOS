@@ -1,15 +1,11 @@
 package com.azzam.azos.tv
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,8 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import com.azzam.azos.shared.ai.AzosAiClient
 import com.azzam.azos.shared.model.RemoteActionType
 import com.azzam.azos.shared.model.RemoteButtonMapping
@@ -29,6 +23,7 @@ import com.azzam.azos.tv.data.AzosBusEvent
 import com.azzam.azos.tv.data.AzosRuntime
 import com.azzam.azos.tv.data.InstalledAppInfo
 import com.azzam.azos.tv.service.AzosPhoneBridgeServer
+import com.azzam.azos.tv.ui.screens.AppleMusicStageScreen
 import com.azzam.azos.tv.ui.screens.AzosHomeScreen
 import com.azzam.azos.tv.ui.screens.AzosSettingsHub
 import com.azzam.azos.tv.ui.screens.RemoteRemapperScreen
@@ -36,11 +31,10 @@ import com.azzam.azos.tv.ui.theme.AzosTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class TvOverlayRoute { HOME, SETTINGS, REMOTE_MAPPER }
+private enum class TvOverlayRoute { HOME, MUSIC_STAGE, SETTINGS, REMOTE_MAPPER }
 
 class TvMainActivity : ComponentActivity() {
     private var phoneBridge: AzosPhoneBridgeServer? = null
-    private var speechRecognizer: SpeechRecognizer? = null
     private val isForegroundState = mutableStateOf(true)
     private var currentQuoteCache: String = ""
 
@@ -56,22 +50,22 @@ class TvMainActivity : ComponentActivity() {
 
         setContent {
             val config by AzosRuntime.config.collectAsState()
-            val nowPlaying by AzosRuntime.nowPlaying.collectAsState()
+            val liveMedia by AzosRuntime.liveMedia.collectAsState()
             val dynamicColors by AzosRuntime.dynamicColors.collectAsState()
             val isScreenActive by isForegroundState
 
             val scope = rememberCoroutineScope()
             var route by remember { mutableStateOf(TvOverlayRoute.HOME) }
+            var dismissedTrackKey by remember { mutableStateOf("") }
             var apps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
             var currentQuote by remember { mutableStateOf(QuoteEngine.pickQuote(config)) }
             var reactionText by remember { mutableStateOf<String?>(null) }
-            var isListening by remember { mutableStateOf(false) }
             var ramSnapshot by remember { mutableStateOf(AzosRuntime.getMemorySnapshot(this, currentQuote)) }
 
             fun showTransientReaction(text: String) {
                 reactionText = text
                 scope.launch {
-                    delay(5500)
+                    delay(4500)
                     if (reactionText == text) reactionText = null
                 }
             }
@@ -125,49 +119,25 @@ class TvMainActivity : ComponentActivity() {
                 }
             }
 
-            fun startVoiceListening() {
-                if (ContextCompat.checkSelfPermission(this@TvMainActivity, Manifest.permission.RECORD_AUDIO)
-                    != PackageManager.PERMISSION_GRANTED
-                ) {
-                    ActivityCompat.requestPermissions(this@TvMainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-                    showTransientReaction("فعّل إذن المايكروفون لتشغيل المساعد الصوتي")
-                    return
-                }
-                if (!SpeechRecognizer.isRecognitionAvailable(this@TvMainActivity)) {
-                    showTransientReaction("أرسل أوامرك للمساعد من تطبيق AZOS Remote على جوالك")
-                    return
-                }
-                isListening = true
-                runCatching {
-                    speechRecognizer?.destroy()
-                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this@TvMainActivity).apply {
-                        setRecognitionListener(object : RecognitionListener {
-                            override fun onReadyForSpeech(params: Bundle?) = Unit
-                            override fun onBeginningOfSpeech() = Unit
-                            override fun onRmsChanged(rmsdB: Float) = Unit
-                            override fun onBufferReceived(buffer: ByteArray?) = Unit
-                            override fun onEndOfSpeech() { isListening = false }
-                            override fun onError(error: Int) {
-                                isListening = false
-                                showTransientReaction("ما سمعتك زين، جرّب مرة ثانية")
-                            }
-                            override fun onResults(results: Bundle?) {
-                                isListening = false
-                                val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                                if (!spoken.isNullOrBlank()) executeAiQuery(spoken)
-                            }
-                            override fun onPartialResults(partialResults: Bundle?) = Unit
-                            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                        })
-                        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
-                        }
-                        startListening(i)
+            // Auto-open Apple TV Music Stage when background music starts playing on Home
+            LaunchedEffect(liveMedia.isPlaying, liveMedia.title, route) {
+                val trackKey = "${liveMedia.title}|${liveMedia.artist}"
+                if (liveMedia.isPlaying && liveMedia.title.isNotBlank() && route == TvOverlayRoute.HOME) {
+                    if (dismissedTrackKey != trackKey) {
+                        route = TvOverlayRoute.MUSIC_STAGE
                     }
-                }.onFailure {
-                    isListening = false
                 }
+                if (!liveMedia.isPlaying && liveMedia.title.isBlank() && route == TvOverlayRoute.MUSIC_STAGE) {
+                    route = TvOverlayRoute.HOME
+                }
+            }
+
+            // Clean Back key handling on TV remote
+            BackHandler(enabled = route != TvOverlayRoute.HOME) {
+                if (route == TvOverlayRoute.MUSIC_STAGE) {
+                    dismissedTrackKey = "${liveMedia.title}|${liveMedia.artist}"
+                }
+                route = TvOverlayRoute.HOME
             }
 
             LaunchedEffect(Unit) {
@@ -176,13 +146,14 @@ class TvMainActivity : ComponentActivity() {
                 launch {
                     AzosRuntime.events.collect { ev ->
                         when (ev) {
-                            AzosBusEvent.OpenAssistant -> startVoiceListening()
+                            AzosBusEvent.OpenAssistant -> showTransientReaction("أرسل أوامرك من تطبيق AZOS Remote على جوالك")
                             AzosBusEvent.OpenSettings -> route = TvOverlayRoute.SETTINGS
                             AzosBusEvent.OpenRemoteMapper -> route = TvOverlayRoute.REMOTE_MAPPER
+                            AzosBusEvent.OpenMusicStage -> route = TvOverlayRoute.MUSIC_STAGE
                             AzosBusEvent.ToggleTurbo -> {
                                 AzosRuntime.updateConfig(this@TvMainActivity) { it.copy(turboMode = !it.turboMode) }
                                 AzosRuntime.runTurboCleanup(this@TvMainActivity)
-                                showTransientReaction(if (AzosRuntime.config.value.turboMode) "وضع السرعة القصوى شغال ⚡" else "الوضع العادي مفعّل")
+                                showTransientReaction(if (AzosRuntime.config.value.turboMode) "وضع السرعة شغال ⚡" else "الوضع العادي مفعّل")
                             }
                             AzosBusEvent.NextQuote -> {
                                 currentQuote = QuoteEngine.pickQuote(AzosRuntime.config.value, currentQuote)
@@ -199,9 +170,10 @@ class TvMainActivity : ComponentActivity() {
                         }
                     }
                 }
+                // Low-overhead RAM polling (every 30s) to keep Xiaomi TV Stick 4K super light
                 while (true) {
                     ramSnapshot = AzosRuntime.getMemorySnapshot(this@TvMainActivity, currentQuote)
-                    delay(8_000)
+                    delay(30_000L)
                 }
             }
 
@@ -211,26 +183,31 @@ class TvMainActivity : ComponentActivity() {
                         config = config,
                         apps = apps,
                         currentQuote = currentQuote,
-                        nowPlaying = nowPlaying,
+                        liveMedia = liveMedia,
                         reactionText = reactionText,
-                        isListening = isListening,
                         isScreenActive = isScreenActive,
-                        appRamMb = ramSnapshot.appRamMb,
                         onLaunchApp = { app ->
                             val launch = packageManager.getLeanbackLaunchIntentForPackage(app.packageName)
                                 ?: packageManager.getLaunchIntentForPackage(app.packageName)
                             if (launch != null) startActivity(launch)
                         },
+                        onOpenMusicStage = {
+                            dismissedTrackKey = ""
+                            route = TvOverlayRoute.MUSIC_STAGE
+                        },
                         onOpenSettings = { route = TvOverlayRoute.SETTINGS },
                         onOpenRemoteMapper = { route = TvOverlayRoute.REMOTE_MAPPER },
-                        onOpenAssistant = { startVoiceListening() },
-                        onToggleTurbo = {
-                            AzosRuntime.updateConfig(this) { it.copy(turboMode = !it.turboMode) }
-                            AzosRuntime.runTurboCleanup(this)
-                        },
                         onRefreshQuote = {
                             currentQuote = QuoteEngine.pickQuote(config, currentQuote)
                             currentQuoteCache = currentQuote
+                        }
+                    )
+                    TvOverlayRoute.MUSIC_STAGE -> AppleMusicStageScreen(
+                        media = liveMedia,
+                        fallbackQuote = currentQuote,
+                        onExitToHome = {
+                            dismissedTrackKey = "${liveMedia.title}|${liveMedia.artist}"
+                            route = TvOverlayRoute.HOME
                         }
                     )
                     TvOverlayRoute.SETTINGS -> AzosSettingsHub(
@@ -265,14 +242,11 @@ class TvMainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_ASSIST) {
-            AzosRuntime.emitEvent(AzosBusEvent.OpenAssistant)
-            return
-        }
         when (intent?.getStringExtra("azos_command")) {
             "OPEN_ASSISTANT" -> AzosRuntime.emitEvent(AzosBusEvent.OpenAssistant)
             "OPEN_SETTINGS" -> AzosRuntime.emitEvent(AzosBusEvent.OpenSettings)
             "OPEN_REMOTE_MAPPER" -> AzosRuntime.emitEvent(AzosBusEvent.OpenRemoteMapper)
+            "OPEN_MUSIC_STAGE" -> AzosRuntime.emitEvent(AzosBusEvent.OpenMusicStage)
         }
     }
 
@@ -294,7 +268,6 @@ class TvMainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        speechRecognizer?.destroy()
         phoneBridge?.stop()
         super.onDestroy()
     }
