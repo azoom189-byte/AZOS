@@ -556,11 +556,19 @@ fun AzosSettingsHub(
                         item { SectionHeader("اختصارات سريعة لإعدادات النظام", secondary) }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SettingsTileButton("تعيين AZOS كلانشر رئيسي دائم", secondary, glassTint, false, Modifier.fillMaxWidth()) {
+                                SettingsTileButton(
+                                    if (config.overrideSystemHome) "لانشر دائم بدون ADB: مفعّل ✅ (اضغط لتعطيله)" else "تفعيل AZOS كلانشر دائم (بدون ADB)",
+                                    Color(0xFF10B981),
+                                    glassTint,
+                                    config.overrideSystemHome,
+                                    Modifier.fillMaxWidth()
+                                ) {
+                                    onUpdateConfig { it.copy(overrideSystemHome = !it.overrideSystemHome) }
+                                    statusMessage = "تأكد فقط من تفعيل خدمة (تخصيص أزرار ريموت AZOS) في إمكانية الوصول!"
+                                }
+                                SettingsTileButton("فتح إمكانية الوصول (لتفعيل اللانشر الدائم والريموت)", secondary, glassTint, false, Modifier.fillMaxWidth()) {
                                     runCatching {
-                                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }.onFailure {
-                                        statusMessage = "في Google TV 14، فعّل اللانشر الدائم عبر ADB بأمر واحد (عطّلت Google TV Launcher)"
+                                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                     }
                                 }
                                 SettingsTileButton("إعدادات الشبكة والواي فاي", primary, glassTint, false, Modifier.fillMaxWidth()) {

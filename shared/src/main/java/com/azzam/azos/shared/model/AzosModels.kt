@@ -63,6 +63,7 @@ data class RemoteButtonMapping(
 
 data class AzosConfig(
     val userName: String = "عزام",
+    val overrideSystemHome: Boolean = true,
     val turboMode: Boolean = false,
     val wallpaperMode: WallpaperMode = WallpaperMode.SOLID_DARK,
     val wallpaperUri: String = "",

@@ -12,17 +12,43 @@ import com.azzam.azos.tv.data.AzosRuntime
 
 class AzosRemoteAccessibilityService : AccessibilityService() {
 
+    private var lastHomeRedirectMs: Long = 0L
+
+    private val stockLaunchers = setOf(
+        "com.google.android.apps.tv.launcherx",
+        "com.google.android.tvlauncher",
+        "com.google.android.leanbacklauncher"
+    )
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         AzosRuntime.init(applicationContext)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (!AzosRuntime.config.value.overrideSystemHome) return
+
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg in stockLaunchers) {
+            val now = System.currentTimeMillis()
+            if (now - lastHomeRedirectMs > 600L) {
+                lastHomeRedirectMs = now
+                bringAzosToFront("")
+            }
+        }
+    }
 
     override fun onInterrupt() = Unit
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null || event.action != KeyEvent.ACTION_DOWN) return false
+
+        // ADB-free Permanent Home Launcher: intercept remote Home button directly!
+        if (event.keyCode == KeyEvent.KEYCODE_HOME && AzosRuntime.config.value.overrideSystemHome) {
+            bringAzosToFront("")
+            return true
+        }
 
         val matchedButton = mapKeyCodeToXiaomiButton(event.keyCode) ?: return false
         val mapping = AzosRuntime.config.value.remoteMappings[matchedButton.name] ?: return false
@@ -90,8 +116,8 @@ class AzosRemoteAccessibilityService : AccessibilityService() {
 
     private fun bringAzosToFront(command: String) {
         val intent = Intent(this, TvMainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra("azos_command", command)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            if (command.isNotBlank()) putExtra("azos_command", command)
         }
         startActivity(intent)
     }
